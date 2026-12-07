@@ -73,7 +73,7 @@
       var ADMIN_PIN = "1234";
       /* Shop's WhatsApp number: country code plus number, digits only (92 is Pakistan, drop the leading 0). */
       var WHATSAPP_NUMBER = "923000000000";
-      var DB_NAME = "second-stitch-thrift-v3", STORE = "items", META = "meta";
+      var DB_NAME = "second-stitch-thrift-v4", STORE = "items", META = "meta";
       var db = null, items = [], cart = {}, query = "", unlocked = false;
       var objectUrls = [], observer = null;
 
@@ -114,7 +114,7 @@
       var SEED = [
   { name: "Vintage denim jacket", price: 2400, stock: 2, hue: 215, video: "./video/jacket.mp4" },
   { name: "white shirt ", price: 1800, stock: 4, hue: 30, video: "./video/shirt.mp4" },
-  { name: "shirt, 32", price: 1100, stock: 3, hue: 20, video: "./video/shirt.mp4" },
+  { name: "shirt, 32", price: 1100, stock: 3, hue: 20, video: "./video/17185704_2160_3840_60fps.mp4" },
   { name: "Button down, size 42", price: 1500, stock: 1, hue: 280, video: "./video/buttondown.mp4" },
   { name: "jacket, plum", price: 700, stock: 0, hue: 300, video: "./video/jacket.mp4" }
 ];
@@ -198,12 +198,24 @@
           var media = document.createElement("div");
           media.className = "media";
           if (it.video) {
-            var v = document.createElement("video");
-            v.muted = true; v.loop = true; v.playsInline = true; v.preload = "metadata";
-            v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.setAttribute("aria-label", it.name + " video");
-            v.src = urlFor(it.video);
-            media.appendChild(v);
-            if (observer) observer.observe(v); else v.autoplay = true;
+  var v = document.createElement("video");
+  v.muted = true;
+  v.defaultMuted = true;
+  v.loop = true;
+  v.playsInline = true;
+  v.autoplay = true;
+  v.preload = "auto";
+  v.setAttribute("muted", "");
+  v.setAttribute("playsinline", "");
+  v.setAttribute("webkit-playsinline", "");
+  v.setAttribute("autoplay", "");
+  v.setAttribute("aria-label", it.name + " video");
+  v.src = urlFor(it.video);
+  media.appendChild(v);
+  var p = v.play();
+  if (p && p.catch) p.catch(function () {});
+  if (observer) observer.observe(v);
+ else v.autoplay = true;
             var sb = document.createElement("button");
             sb.className = "sound"; sb.setAttribute("aria-label", "Turn sound on"); sb.innerHTML = SPEAKER_OFF;
             sb.addEventListener("click", function () {
