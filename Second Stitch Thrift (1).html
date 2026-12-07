@@ -1,0 +1,475 @@
+<!doctype html>
+<head>
+  <meta charset=utf8>
+  <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap">
+      <button class="icon-btn" id="menuBtn" aria-label="Open menu"><svg viewBox="0 0 24 24">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg></button>
+      <button class="icon-btn" id="searchBtn" aria-label="Search"><svg viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5" />
+        </svg></button>
+      <div class="brand">Second Stitch</div>
+      <button class="icon-btn" id="bagBtn" aria-label="Bag"><svg viewBox="0 0 24 24">
+          <path d="M5 8h14l-1 12H6L5 8z" />
+          <path d="M9 8V6.500a3 3 0 016 0V8" />
+        </svg><span class="badge" id="bagCount" hidden>0</span></button>
+    </div>
+    <div class="searchbar" id="searchbar" hidden>
+      <div class="wrap"><input id="q" type="search" placeholder="Search the catalog" aria-label="Search the catalog"
+          autocomplete="off"></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="home">
+  <div class="wrap">
+    <div class="hero-pic">
+      <img src="./video/a92120131285971.Y3JvcCwxMzA5LDEwMjQsNjQsMA.png" alt="Second Stitch Thrift hero banner">
+    </div>
+    <p class="kicker">Pre-loved clothing, Karachi</p>
+    <h1>Second Stitch Thrift</h1>
+    <p class="lede">Every piece is filmed, so you see how it hangs and moves before you buy. One of a kind, so stock runs out.</p>
+  </div>
+</section>
+
+    <section id="catalog">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Catalog</h2><span class="count" id="count"></span>
+        </div>
+        <div class="grid" id="grid" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot" id="contact">
+    <div class="wrap">
+      <h3>Connect</h3>
+      <a href="https://www.facebook.com" target="_blank" rel="noopener">Facebook</a>
+      <a href="https://www.instagram.com" target="_blank" rel="noopener">Instagram</a>
+      <a href="https://www.tiktok.com" target="_blank" rel="noopener">TikTok</a>
+      <h3>Contact</h3>
+      <p>Open daily, 11am to 8pm</p>
+      <p id="waText"></p>
+      <h3>Stay inspired</h3>
+      <form class="sub" id="subForm">
+        <input id="subEmail" type="email" placeholder="Email address" aria-label="Email address" required>
+        <button type="submit" aria-label="Subscribe">&rarr;</button>
+      </form>
+      <p class="note" id="subMsg">Demo form. No email is sent.</p>
+    </div>
+  </footer>
+
+  <div id="layer"></div>
+
+  <script>
+    (function () {
+      var ADMIN_PIN = "1234";
+      /* Shop's WhatsApp number: country code plus number, digits only (92 is Pakistan, drop the leading 0). */
+      var WHATSAPP_NUMBER = "923000000000";
+      var DB_NAME = "second-stitch-thrift-v3", STORE = "items", META = "meta";
+      var db = null, items = [], cart = {}, query = "", unlocked = false;
+      var objectUrls = [], observer = null;
+
+      var $ = function (id) { return document.getElementById(id); };
+      function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+      function money(n) { return "Rs " + Number(n).toLocaleString("en-PK"); }
+      function uid() { return "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+      var HANGER = '<svg viewBox="0 0 48 48"><path d="M24 14a4 4 0 10-4-4"/><path d="M24 14v4L5 32a3 3 0 002 5h34a3 3 0 002-5L24 18"/></svg>';
+      var SPEAKER_ON = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.500 9a4 4 0 010 6M19 6.500a8 8 0 010 11"/></svg>';
+      var SPEAKER_OFF = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+
+      /* ---------- storage (IndexedDB, with in-memory fallback) ---------- */
+      function openDB() {
+        return new Promise(function (res) {
+          try {
+            var r = indexedDB.open(DB_NAME, 1);
+            r.onupgradeneeded = function () { r.result.createObjectStore(STORE, { keyPath: "id" }); r.result.createObjectStore(META); };
+            r.onsuccess = function () { res(r.result); };
+            r.onerror = function () { res(null); };
+            r.onblocked = function () { res(null); };
+          } catch (e) { res(null); }
+        });
+      }
+      function run(store, mode, fn) {
+        return new Promise(function (res, rej) {
+          if (!db) { res(null); return; }
+          try {
+            var t = db.transaction(store, mode), req = fn(t.objectStore(store));
+            t.oncomplete = function () { res(req ? req.result : null); };
+            t.onerror = t.onabort = function () { rej(t.error); };
+          } catch (e) { rej(e); }
+        });
+      }
+      function saveItem(it) { return run(STORE, "readwrite", function (s) { return s.put(it); }); }
+      function removeItem(id) { return run(STORE, "readwrite", function (s) { return s.delete(id); }); }
+
+      var SEED = [
+  { name: "Vintage denim jacket", price: 2400, stock: 2, hue: 215, video: "./video/jacket.mp4" },
+  { name: "white shirt ", price: 1800, stock: 4, hue: 30, video: "./video/shirt.mp4" },
+  { name: "shirt, 32", price: 1100, stock: 3, hue: 20, video: "./video/shirt.mp4" },
+  { name: "Button down, size 42", price: 1500, stock: 1, hue: 280, video: "./video/buttondown.mp4" },
+  { name: "jacket, plum", price: 700, stock: 0, hue: 300, video: "./video/jacket.mp4" }
+];
+
+
+      async function boot() {
+  db = await openDB();
+  var seeded = false;
+  try { seeded = !!(await run(META, "readonly", function (s) { return s.get("seeded"); })); } catch (e) { }
+  try { items = (await run(STORE, "readonly", function (s) { return s.getAll(); })) || []; } catch (e) { items = []; }
+
+  if (!items.length && !seeded) {
+    items = SEED.map(function (s, i) {
+      return { id: uid() + i, name: s.name, price: s.price, stock: s.stock, hue: s.hue, video: s.video || null, created: Date.now() + i };
+    });
+    for (var i = 0; i < items.length; i++) { try { await saveItem(items[i]); } catch (e) { } }
+    try { await run(META, "readwrite", function (s) { return s.put(true, "seeded"); }); } catch (e) { }
+  } else {
+    // Sync updated SEED video paths onto existing default items that don't have a video yet
+    for (var j = 0; j < items.length; j++) {
+      var match = SEED.find(function (s) { return s.name === items[j].name; });
+      if (match && match.video && typeof items[j].video !== "object") {
+        items[j].video = match.video;
+        try { await saveItem(items[j]); } catch (e) { }
+      }
+    }
+  }
+  items.sort(function (a, b) { return (a.created || 0) - (b.created || 0); });
+  render();
+}
+
+
+      /* ---------- catalog ---------- */
+      function stockInfo(n) {
+        if (n <= 0) return { cls: "out", text: "Sold out" };
+        if (n <= 2) return { cls: "low", text: "Only " + n + " left" };
+        return { cls: "ok", text: n + " in stock" };
+      }
+      function clearUrls() { objectUrls.forEach(function (u) { URL.revokeObjectURL(u); }); objectUrls = []; }
+      function urlFor(blob) {
+  if (typeof blob === "string") return blob;
+  var u = URL.createObjectURL(blob);
+  objectUrls.push(u);
+  return u;
+}
+
+
+
+
+      function phNode(it, label) {
+        var d = document.createElement("div");
+        d.className = "ph";
+        d.style.setProperty("--h", it.hue || 280);
+        d.innerHTML = "<div>" + HANGER + (label ? "<small>" + label + "</small>" : "") + "</div>";
+        return d;
+      }
+
+      function render() {
+        clearUrls();
+        cleanCart();
+        if (observer) observer.disconnect();
+        observer = "IntersectionObserver" in window ? new IntersectionObserver(function (es) {
+          es.forEach(function (e) { var v = e.target; if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () { }); } else v.pause(); });
+        }, { threshold: 0.35 }) : null;
+
+        var q = query.trim().toLowerCase();
+        var shown = items.filter(function (it) { return !q || it.name.toLowerCase().indexOf(q) !== -1; });
+        var grid = $("grid");
+        grid.innerHTML = "";
+        $("count").textContent = shown.length + (shown.length === 1 ? " piece" : " pieces");
+        if (!shown.length) {
+          var e = document.createElement("div");
+          e.className = "empty";
+          e.textContent = items.length ? "Nothing matches that search." : "No pieces right now. Check back soon.";
+          grid.appendChild(e);
+          return;
+        }
+        shown.forEach(function (it) {
+          var card = document.createElement("article");
+          card.className = "card";
+          var media = document.createElement("div");
+          media.className = "media";
+          if (it.video) {
+            var v = document.createElement("video");
+            v.muted = true; v.loop = true; v.playsInline = true; v.preload = "metadata";
+            v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.setAttribute("aria-label", it.name + " video");
+            v.src = urlFor(it.video);
+            media.appendChild(v);
+            if (observer) observer.observe(v); else v.autoplay = true;
+            var sb = document.createElement("button");
+            sb.className = "sound"; sb.setAttribute("aria-label", "Turn sound on"); sb.innerHTML = SPEAKER_OFF;
+            sb.addEventListener("click", function () {
+              v.muted = !v.muted;
+              sb.innerHTML = v.muted ? SPEAKER_OFF : SPEAKER_ON;
+              sb.setAttribute("aria-label", v.muted ? "Turn sound on" : "Turn sound off");
+            });
+            media.appendChild(sb);
+          } else {
+            media.appendChild(phNode(it, "Sample card. Add a video in Admin."));
+          }
+          if (it.stock <= 0) { var so = document.createElement("div"); so.className = "soldout"; so.textContent = "Sold out"; media.appendChild(so); }
+          var s = stockInfo(it.stock);
+          var info = document.createElement("div");
+          info.className = "info";
+          info.innerHTML = '<p class="name">' + esc(it.name) + '</p><div class="row"><span class="price">' + money(it.price) + '</span><span class="stock ' + s.cls + '">' + s.text + '</span></div>';
+          var b = document.createElement("button");
+          b.className = "btn";
+          var setLabel = function () {
+            var n = cart[it.id] || 0;
+            b.textContent = it.stock <= 0 ? "Sold out" : n >= it.stock ? "All " + n + " in your bag" : n ? "Add another (" + n + " in bag)" : "Add to bag";
+            b.disabled = it.stock <= 0 || n >= it.stock;
+          };
+          setLabel();
+          b.addEventListener("click", function () { cart[it.id] = Math.min((cart[it.id] || 0) + 1, it.stock); updateBag(); setLabel(); });
+          info.appendChild(b);
+          card.appendChild(media); card.appendChild(info);
+          grid.appendChild(card);
+        });
+      }
+      function bagCount() { return Object.keys(cart).reduce(function (n, k) { return n + cart[k]; }, 0); }
+      function updateBag() { var n = bagCount(), b = $("bagCount"); b.textContent = n; b.hidden = n === 0; }
+      function cleanCart() {
+        Object.keys(cart).forEach(function (id) {
+          var it = items.filter(function (i) { return i.id === id; })[0];
+          if (!it || it.stock <= 0) delete cart[id]; else if (cart[id] > it.stock) cart[id] = it.stock;
+        });
+        updateBag();
+      }
+
+      /* ---------- bag and WhatsApp order ---------- */
+      var cust = { name: "", phone: "", address: "" };
+      function cartLines() {
+        return items.filter(function (i) { return cart[i.id]; }).map(function (i) { return { it: i, qty: cart[i.id] }; });
+      }
+      function cartTotal(lines) { return lines.reduce(function (n, l) { return n + l.it.price * l.qty; }, 0); }
+      function orderText() {
+        var lines = cartLines();
+        var t = "New order from Second Stitch Thrift\n\n";
+        lines.forEach(function (l) { t += l.qty + " x " + l.it.name + " - " + money(l.it.price * l.qty) + "\n"; });
+        t += "\nTotal: " + money(cartTotal(lines)) + "\n\nName: " + cust.name.trim() + "\nPhone: " + cust.phone.trim() + "\nAddress: " + cust.address.trim();
+        return t;
+      }
+      function waHref() { return "https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(orderText()); }
+
+      function openCart() {
+        cleanCart();
+        var lines = cartLines();
+        var head = '<div class="sheet-head"><h2>Your bag</h2><button class="btn ghost small" id="xClose">Close</button></div>';
+        if (!lines.length) {
+          sheet(head + '<p class="hint">Your bag is empty. Add a piece from the catalog.</p>');
+          $("xClose").addEventListener("click", closeLayer);
+          return;
+        }
+        var h = head + lines.map(function (l) {
+          return '<div class="cl"><span class="nm">' + esc(l.it.name) + '</span><span class="ln">' + money(l.it.price * l.qty) + '</span>' +
+            '<div class="ctl"><div class="stepper"><button type="button" data-id="' + l.it.id + '" data-d="-1" aria-label="One less">&minus;</button><b>' + l.qty + '</b>' +
+            '<button type="button" data-id="' + l.it.id + '" data-d="1" aria-label="One more"' + (l.qty >= l.it.stock ? " disabled" : "") + '>+</button></div>' +
+            '<span class="hint">' + money(l.it.price) + ' each, ' + l.it.stock + ' available</span></div></div>';
+        }).join("") +
+          '<div class="tot"><span>Total</span><span>' + money(cartTotal(lines)) + '</span></div>' +
+          '<div class="field"><label for="cName">Your name</label><input id="cName" type="text" autocomplete="name" value="' + esc(cust.name) + '"></div>' +
+          '<div class="field"><label for="cPhone">Phone number</label><input id="cPhone" type="tel" autocomplete="tel" value="' + esc(cust.phone) + '"></div>' +
+          '<div class="field"><label for="cAddr">Delivery address</label><input id="cAddr" type="text" autocomplete="street-address" value="' + esc(cust.address) + '"></div>' +
+          '<p class="msg" id="cMsg"></p>' +
+          '<a class="btn wa" id="waLink" href="' + waHref() + '" target="_blank" rel="noopener">Send order on WhatsApp</a>' +
+          '<p class="hint">WhatsApp opens with your order already typed. Press Send there to place it.</p>' +
+          '<button class="btn ghost small" type="button" id="clearBag">Empty bag</button>';
+        sheet(h);
+        $("xClose").addEventListener("click", closeLayer);
+        Array.prototype.forEach.call($("layer").querySelectorAll("[data-d]"), function (b) {
+          b.addEventListener("click", function () {
+            var id = b.getAttribute("data-id"), it = items.filter(function (i) { return i.id === id; })[0];
+            var n = (cart[id] || 0) + Number(b.getAttribute("data-d"));
+            if (n <= 0) delete cart[id]; else cart[id] = Math.min(n, it ? it.stock : n);
+            updateBag(); render(); openCart();
+          });
+        });
+        [["cName", "name"], ["cPhone", "phone"], ["cAddr", "address"]].forEach(function (p) {
+          $(p[0]).addEventListener("input", function (e) { cust[p[1]] = e.target.value; $("waLink").href = waHref(); });
+        });
+        $("waLink").addEventListener("click", function (e) {
+          if (!cust.name.trim() || !cust.phone.trim() || !cust.address.trim()) {
+            e.preventDefault();
+            $("cMsg").className = "msg err";
+            $("cMsg").textContent = "Enter your name, phone number and delivery address first.";
+          }
+        });
+        $("clearBag").addEventListener("click", function () { cart = {}; updateBag(); render(); closeLayer(); });
+      }
+
+      /* ---------- header, search, menu ---------- */
+      $("searchBtn").addEventListener("click", function () {
+        var sb = $("searchbar"); sb.hidden = !sb.hidden;
+        if (!sb.hidden) $("q").focus(); else { $("q").value = ""; query = ""; render(); }
+      });
+      $("q").addEventListener("input", function (e) { query = e.target.value; render(); });
+      $("bagBtn").addEventListener("click", openCart);
+
+      function closeLayer() { $("layer").innerHTML = ""; unlocked = false; editingId = null; pendingDelete = null; }
+      /* Picking a menu item closes the menu and scrolls to the start of that section. */
+      function goTo(id) {
+        closeLayer();
+        if (id === "home") { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+        var el = $(id);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      $("menuBtn").addEventListener("click", function () {
+        $("layer").innerHTML =
+          '<div class="scrim" id="scrim"></div><nav class="drawer" aria-label="Menu"><button class="close" id="dClose" aria-label="Close menu">&times;</button>' +
+          '<h3>Shop</h3><div class="big">Main menu</div>' +
+          '<button class="link" data-go="home">Home</button><button class="link" data-go="catalog">Catalog</button><button class="link" data-go="contact">Contact</button>' +
+          '<h3>Connect</h3><a href="https://www.facebook.com" target="_blank" rel="noopener">Facebook</a><a href="https://www.instagram.com" target="_blank" rel="noopener">Instagram</a><a href="https://www.tiktok.com" target="_blank" rel="noopener">TikTok</a>' +
+          '<h3>Staff</h3><button class="link" id="dAdmin">Admin (PIN required)</button></nav>';
+        $("scrim").addEventListener("click", closeLayer);
+        $("dClose").addEventListener("click", closeLayer);
+        $("dClose").focus();
+        $("dAdmin").addEventListener("click", function () { window.scrollTo({ top: 0 }); openAdmin(); });
+        Array.prototype.forEach.call($("layer").querySelectorAll("[data-go]"), function (b) { b.addEventListener("click", function () { goTo(b.getAttribute("data-go")); }); });
+      });
+
+      $("subForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        $("subMsg").textContent = "Thanks. This is a demo form, so nothing was sent.";
+        $("subEmail").value = "";
+      });
+
+      /* ---------- admin ---------- */
+      var editingId = null, pendingDelete = null, previewUrl = null;
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeLayer(); });
+
+      function sheet(html) {
+        $("layer").innerHTML = '<div class="scrim" id="scrim"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Admin"><div class="inner">' + html + "</div></section>";
+        $("scrim").addEventListener("click", closeLayer);
+      }
+
+      function openAdmin() { unlocked = false; pinGate(); }
+
+      function pinGate() {
+        sheet('<div class="sheet-head"><h2>Admin PIN</h2><button class="btn ghost small" id="xClose">Close</button></div>' +
+          '<form id="pinForm"><div class="field"><label for="pin">Enter your PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off"></div>' +
+          '<p class="msg" id="pinMsg"></p><button class="btn" type="submit">Unlock</button></form>');
+        $("xClose").addEventListener("click", closeLayer);
+        $("pin").focus();
+        $("pinForm").addEventListener("submit", function (e) {
+          e.preventDefault();
+          if ($("pin").value === ADMIN_PIN) { unlocked = true; adminPanel(); }
+          else { $("pinMsg").className = "msg err"; $("pinMsg").textContent = "Wrong PIN. Try again."; }
+        });
+      }
+
+      function adminPanel(note) {
+        var editing = editingId ? items.filter(function (i) { return i.id === editingId; })[0] : null;
+        var h = '<div class="sheet-head"><h2>' + (editing ? "Edit card" : "Add a card") + '</h2><button class="btn ghost small" id="xClose">Close</button></div>' +
+          '<form id="itemForm" novalidate>' +
+          '<div class="field"><label for="fName">Name</label><input id="fName" type="text" maxlength="80" value="' + esc(editing ? editing.name : "") + '" placeholder="Linen shirt, size M"></div>' +
+          '<div class="two"><div class="field"><label for="fPrice">Price (Rs)</label><input id="fPrice" type="number" min="0" step="1" inputmode="numeric" value="' + (editing ? editing.price : "") + '" placeholder="1200"></div>' +
+          '<div class="field"><label for="fStock">Stock left</label><input id="fStock" type="number" min="0" step="1" inputmode="numeric" value="' + (editing ? editing.stock : "") + '" placeholder="1"></div></div>' +
+          '<div class="field"><label for="fVideo">Video' + (editing && editing.video ? " (leave empty to keep the current one)" : "") + '</label><input id="fVideo" type="file" accept="video/mp4,video/webm,video/quicktime,video/*"></div>' +
+          '<div id="prevBox"></div>' +
+          '<p class="msg ' + (note ? "okk" : "") + '" id="fMsg">' + (note ? esc(note) : "") + "</p>" +
+          '<div class="row"><button class="btn" type="submit">' + (editing ? "Save changes" : "Add card") + "</button>" +
+          (editing ? '<button class="btn ghost" type="button" id="fCancel">Cancel edit</button>' : "") + "</div></form>" +
+          '<h2 style="margin-top:26px;font-size:1.15rem">All cards (' + items.length + ")</h2>" +
+          '<p class="hint">Cards and videos are saved in this browser only.</p><div class="list" id="aList"></div>';
+        sheet(h);
+        $("xClose").addEventListener("click", function () { editingId = null; pendingDelete = null; closeLayer(); });
+        if (editing && editing.video) showPreview(editing.video);
+        $("fVideo").addEventListener("change", function (e) { var f = e.target.files[0]; if (f) showPreview(f); });
+        if ($("fCancel")) $("fCancel").addEventListener("click", function () { editingId = null; adminPanel(); });
+        $("itemForm").addEventListener("submit", onSubmit);
+        drawList();
+      }
+
+      function showPreview(blob) {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(blob);
+        $("prevBox").innerHTML = '<video class="preview" controls muted playsinline></video>';
+        $("prevBox").firstChild.src = previewUrl;
+      }
+
+      function fail(m) { var el = $("fMsg"); el.className = "msg err"; el.textContent = m; }
+
+      async function onSubmit(e) {
+        e.preventDefault();
+        var name = $("fName").value.trim(), price = $("fPrice").value, stock = $("fStock").value, file = $("fVideo").files[0];
+        if (!name) return fail("Enter a name for the card.");
+        if (price === "" || Number(price) < 0 || isNaN(Number(price))) return fail("Enter a price of 0 or more.");
+        if (stock === "" || Number(stock) < 0 || isNaN(Number(stock))) return fail("Enter how many are left (0 or more).");
+        if (file && file.type.indexOf("video/") !== 0) return fail("That file is not a video. Choose an MP4 or WebM file.");
+        if (file && file.size > 60 * 1024 * 1024) return fail("That video is over 60 MB. Trim or compress it first.");
+        var existing = editingId ? items.filter(function (i) { return i.id === editingId; })[0] : null;
+        var it = existing || { id: uid(), hue: Math.floor(Math.random() * 360), video: null, created: Date.now() };
+        it.name = name; it.price = Math.round(Number(price)); it.stock = Math.round(Number(stock));
+        if (file) it.video = file;
+        try { await saveItem(it); } catch (err) { return fail("Could not save. The video may be too large for this browser's storage."); }
+        if (!existing) items.push(it);
+        var wasEdit = !!existing;
+        editingId = null;
+        render();
+        adminPanel(wasEdit ? "Changes saved." : "Card added. It is live in the catalog.");
+      }
+
+      function drawList() {
+        var box = $("aList");
+        if (!items.length) { box.innerHTML = '<p class="hint">No cards yet. Add one above.</p>'; return; }
+        box.innerHTML = "";
+        items.forEach(function (it) {
+          var row = document.createElement("div");
+          row.className = "item";
+          var thumb = document.createElement("div"); thumb.className = "thumb";
+          if (it.video) { var v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "metadata"; v.src = urlFor(it.video) + "#t=0.1"; thumb.appendChild(v); }
+          else thumb.appendChild(phNode(it, ""));
+          var meta = document.createElement("div"); meta.className = "meta";
+          meta.innerHTML = "<strong>" + esc(it.name) + "</strong><span>" + money(it.price) + " &middot; " + stockInfo(it.stock).text + "</span>";
+          var acts = document.createElement("div"); acts.className = "acts";
+          var st = document.createElement("div"); st.className = "stepper";
+          st.innerHTML = '<span class="hint">Stock</span><button type="button" aria-label="One less in stock" data-d="-1">&minus;</button><b>' + it.stock + '</b><button type="button" aria-label="One more in stock" data-d="1">+</button>';
+          Array.prototype.forEach.call(st.querySelectorAll("button"), function (b) {
+            b.addEventListener("click", async function () {
+              it.stock = Math.max(0, it.stock + Number(b.getAttribute("data-d")));
+              try { await saveItem(it); } catch (e) { }
+              render(); adminPanel();
+            });
+          });
+          var ed = document.createElement("button"); ed.className = "btn ghost small"; ed.textContent = "Edit";
+          ed.addEventListener("click", function () { editingId = it.id; adminPanel(); $("fName").scrollIntoView({ block: "center" }); });
+          acts.appendChild(st); acts.appendChild(ed);
+          if (pendingDelete === it.id) {
+            var q = document.createElement("span"); q.className = "hint"; q.textContent = "Delete this card?";
+            var yes = document.createElement("button"); yes.className = "btn danger small"; yes.textContent = "Yes, delete";
+            var no = document.createElement("button"); no.className = "btn ghost small"; no.textContent = "Keep";
+            yes.addEventListener("click", async function () {
+              try { await removeItem(it.id); } catch (e) { }
+              items = items.filter(function (x) { return x.id !== it.id; });
+              if (editingId === it.id) editingId = null;
+              pendingDelete = null; render(); adminPanel("Card deleted.");
+            });
+            no.addEventListener("click", function () { pendingDelete = null; adminPanel(); });
+            acts.appendChild(q); acts.appendChild(yes); acts.appendChild(no);
+          } else {
+            var del = document.createElement("button"); del.className = "btn ghost small"; del.textContent = "Delete";
+            del.addEventListener("click", function () { pendingDelete = it.id; adminPanel(); });
+            acts.appendChild(del);
+          }
+          row.appendChild(thumb); row.appendChild(meta); row.appendChild(acts);
+          box.appendChild(row);
+        });
+      }
+
+      $("waText").textContent = "WhatsApp +" + WHATSAPP_NUMBER;
+      boot();
+    })();
+  </script>
+
+</body>
+
+</html>
