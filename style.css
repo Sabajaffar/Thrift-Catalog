@@ -1,21 +1,23 @@
  :root {
-      --bg: #f4eff7;
-      --surface: #ffffff;
-      --ink: #1d1424;
-      --muted: #6a5d74;
-      --line: #ddd2e4;
-      --bar: #0d0a10;
-      --bar-ink: #f7f2fa;
-      --lilac: #b992c4;
-      --lilac-ink: #1d1424;
-      --accent: #7a3f91;
-      --accent-ink: #ffffff;
-      --good: #1f7a4d;
-      --warn: #a35a00;
-      --bad: #b3261e;
-      --font-body: "Assistant", system-ui, -apple-system, "Segoe UI", sans-serif;
-      --font-display: "Bricolage Grotesque", "Assistant", system-ui, sans-serif;
-    }
+  --bg: #000000;
+  --surface: #211a29;
+  --ink: #f1eaf6;
+  --muted: #b3a6bf;
+  --line: #372d42;
+  --bar: #07050a;
+  --bar-ink: #f7f2fa;
+  --lilac: #b992c4;
+  --lilac-ink: #1d1424;
+  --accent: #c99ad8;
+  --accent-ink: #1d1424;
+  --good: #5fcf98;
+  --warn: #f0b35c;
+  --bad: #ff8a80;
+  --font-body: "Assistant", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque", "Assistant", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
